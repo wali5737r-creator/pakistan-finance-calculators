@@ -38,6 +38,13 @@
 // render bold, where the old scoped rule never matched them — that is the
 // intended look. These tests guard the invariant at the source level, so
 // a future inline style fails CI instead of silently re-opening style-src.
+//
+// Update (2026-12-03): on 2026-11-21 the _headers style-src was
+// deliberately widened for Adsterra ads ('unsafe-inline' + bauval.org /
+// *.bauval.org / cdn.cloudvideosa.com), which made section 1's original
+// style-src assertion fail against the live, approved header. Section 1
+// now expects that allowance; section 5's source-level guard is
+// unchanged — our own pages still ship no inline styles.
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -95,11 +102,20 @@ assert.ok(
 );
 assert.ok(gold.includes('id="tvGoldWidget"'), 'Gold page must have the tvGoldWidget container');
 assert.ok(gold.includes('id="tvGoldFallback"'), 'Gold page must have the tvGoldFallback paragraph');
-// style-src must NOT contain 'unsafe-inline' any more — every inline
-// style attribute and <style> block is gone (guarded in section 5 below).
+// style-src DOES contain 'unsafe-inline' — deliberately, since the
+// 2026-11-21 Adsterra widening: the ads' second-hop hosts inject inline
+// styles, so style-src allows 'unsafe-inline' plus the Adsterra hosts.
+// This is a header-level allowance for third-party ad code only — OUR
+// source still contains no inline style attribute or <style> block
+// (guarded in section 5 below), and script-src stays tight (above).
+// (Before 2026-11-21 this test asserted the opposite, matching the
+// 2026-11-13 hardened header; the ads decision superseded it.)
 const styleSrc = directive('style-src');
-assert.doesNotMatch(styleSrc, /'unsafe-inline'/, `style-src must not contain 'unsafe-inline': ${styleSrc}`);
+assert.match(styleSrc, /'unsafe-inline'/, `style-src must contain 'unsafe-inline' (deliberate Adsterra allowance, 2026-11-21): ${styleSrc}`);
 assert.match(styleSrc, /(^|\s)'self'(\s|$)/, 'style-src must allow self (global.css + per-page stylesheets)');
+for (const adHost of ['https://bauval.org', 'https://*.bauval.org', 'https://cdn.cloudvideosa.com']) {
+  assert.ok(styleSrc.includes(adHost), `style-src must allow ${adHost} (Adsterra ad host): ${styleSrc}`);
+}
 assert.doesNotMatch(
   headers,
   /style-src KEEPS 'unsafe-inline' deliberately/,
@@ -221,4 +237,4 @@ for (const cssFile of pageCssFiles) {
   assert.doesNotMatch(cssText, /\[data-astro-cid/, `${cssFile}: must not contain data-astro-cid selectors copied from dist/`);
 }
 
-console.log(`csp: ${checked} .astro files scanned — script-src and style-src have no 'unsafe-inline', no inline script or style remains.`);
+console.log(`csp: ${checked} .astro files scanned — script-src has no 'unsafe-inline', style-src keeps its deliberate Adsterra 'unsafe-inline' allowance, no inline script or style remains in src/.`);
